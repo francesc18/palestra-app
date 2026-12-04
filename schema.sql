@@ -273,3 +273,6 @@ language sql stable security definer set search_path = ''
 as $$ select s.name, s.payload, s.created_at from public.shared_programs s where s.code = p_code; $$;
 revoke all on function public.get_shared_program(text) from public, anon;
 grant execute on function public.get_shared_program(text) to authenticated;
+
+-- Sposta o scambia i dati di una settimana di un giorno (carichi, note, allenamenti); gira con RLS
+-- vedi migrazione move_routine_week: public.move_routine_week(p_routine uuid, p_from int, p_to int)

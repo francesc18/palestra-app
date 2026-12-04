@@ -532,6 +532,7 @@ function render() {
   else if (v?.name === "share") { title = "Condividi scheda"; body = shareHTML(); back = true; }
   else if (v?.name === "shared") { title = "Scheda condivisa"; body = sharedHTML(); back = true; }
   else if (v?.name === "done") { title = "Ben fatto!"; body = doneHTML(); }
+  else if (v?.name === "week-move") { title = "Sposta settimana"; body = weekMoveHTML(); back = true; }
   else if (v?.name === "tools") { title = v.tab === "plates" ? "Calcola dischi" : "Massimale stimato"; body = toolsHTML(); back = true; }
   else {
     const t = {
@@ -586,6 +587,7 @@ function goBack() {
   else if (v?.name === "program-edit") state.view = { name: "program", id: v.id };
   else if (v?.name === "share") state.view = { name: "program", id: v.id };
   else if (v?.name === "tools") state.view = v.from || null;
+  else if (v?.name === "week-move") state.view = { name: "day", id: v.id };
   else if (v?.name === "shared") { clearPendingShare(); state.view = null; }
   else if (v?.name === "routine")
     state.view = v.routine.id ? { name: "day", id: v.routine.id } : v.routine.program_id ? { name: "program", id: v.routine.program_id } : null;
@@ -1122,6 +1124,7 @@ function dayHTML() {
       <button class="primary wide" data-act="start" data-id="${r.id}" ${a ? "disabled" : ""}>Inizia la settimana ${r.current_week}</button>
       ${a ? `<p class="hint">Hai un allenamento in corso: riprendilo o terminalo prima di iniziarne un altro.</p>` : ""}
       <div class="row"><button class="ghost" data-act="progress" data-id="${r.id}">Progressi</button><button class="ghost" data-act="edit-routine" data-id="${r.id}">Modifica giorno</button></div>
+      <button class="ghost wide" data-act="week-move" data-id="${r.id}">Sposta settimana</button>
     </section>
     ${r.notes ? `<section class="card"><p class="hint" style="white-space:pre-line">${esc(r.notes)}</p></section>` : ""}
     ${blocksOf(r.items)
@@ -1604,6 +1607,62 @@ function bestSetOf(exId) {
   return best;
 }
 
+/* ------------------------------------------------------------------ */
+/* Sposta settimana: corregge una settimana registrata con il numero sbagliato */
+/* ------------------------------------------------------------------ */
+// settimane con dati di un giorno: carichi registrati o allenamenti fatti
+function weeksWithData(r) {
+  const ws = new Set();
+  r.items.forEach((it) => Object.keys(it.weeks || {}).forEach((w) => ws.add(Number(w))));
+  (state.lastRuns || []).concat(state.workouts || []).forEach((w) => w.routine_id === r.id && w.week && ws.add(Number(w.week)));
+  return [...ws].filter((w) => w > 0).sort((a, b) => b - a);
+}
+function weekInfo(r, w) {
+  const run = (state.workouts || []).concat(state.lastRuns || []).find((x) => x.routine_id === r.id && Number(x.week) === w && x.started_at);
+  const n = r.items.reduce((t, it) => t + (it.weeks?.[w] || []).filter(Boolean).length, 0);
+  return `${n ? `${n} serie` : "nessun carico"}${run ? ` · fatto ${fmtDate(run.started_at)}` : ""}`;
+}
+function weekMoveHTML() {
+  const v = state.view;
+  const r = state.routines.find((x) => x.id === v.id);
+  if (!r) return `<p class="empty">Giorno non trovato.</p>`;
+  const weeks = weeksWithData(r);
+  if (!weeks.length) return `<p class="empty">${esc(r.name)} non ha ancora settimane registrate.</p>`;
+  const from = v.from ?? weeks[0];
+  const to = Number(v.to) || from + 1;
+  const busy = weeks.includes(to) && to !== from;
+  return `<p class="hint">Se hai registrato ${esc(r.name)} nella settimana sbagliata, spostalo: carichi, note e allenamento passano alla settimana giusta.</p>
+    <div class="field"><span class="lbl">Settimana registrata</span>
+      ${weeks.map((w) => `<button class="pcard wk-pick ${w === from ? "on" : ""}" data-act="wm-from" data-v="${w}"><span class="ptile num">${w}</span><span class="ptxt"><b>Settimana ${w}</b><small>${weekInfo(r, w)}</small></span><span class="tick" aria-hidden="true">${w === from ? "✓" : ""}</span></button>`).join("")}</div>
+    <div class="weekbar"><button class="wk" data-act="wm-to" data-v="${to - 1}" ${to <= 1 ? "disabled" : ""} aria-label="Settimana precedente">‹</button>
+      <span>Spostala alla settimana <b>${to}</b></span>
+      <button class="wk" data-act="wm-to" data-v="${to + 1}" aria-label="Settimana successiva">›</button></div>
+    ${to === from ? `<p class="hint">Scegli una settimana diversa da quella registrata.</p>` : busy ? `<p class="msg err">La settimana ${to} ha già dei dati: le due settimane verranno scambiate.</p>` : ""}
+    <button class="primary wide" data-act="wm-run" ${to === from ? "disabled" : ""}>${busy ? `Scambia settimana ${from} e ${to}` : `Sposta la settimana ${from} alla ${to}`}</button>`;
+}
+async function moveWeek() {
+  const v = state.view;
+  const r = state.routines.find((x) => x.id === v.id);
+  const from = v.from ?? weeksWithData(r)[0];
+  const to = Number(v.to) || from + 1;
+  if (!r || to === from) return;
+  const { error } = await sb.rpc("move_routine_week", { p_routine: r.id, p_from: from, p_to: to });
+  if (error) throw error;
+  await loadAll();
+  await loadHistory().catch(() => {});
+  await loadLast().catch(() => {});
+  // la settimana da fare diventa quella dopo l'ultima registrata, se serve
+  const nr = state.routines.find((x) => x.id === r.id);
+  const top = Math.max(0, ...weeksWithData(nr));
+  if (nr.current_week <= top) {
+    const u = await sb.from("routines").update({ current_week: top + 1 }).eq("id", nr.id);
+    if (!u.error) nr.current_week = top + 1;
+  }
+  state.view = { name: "day", id: r.id };
+  render();
+  toast(`Fatto: ora è la settimana ${to}. Prossima da fare: settimana ${nr.current_week}`);
+}
+
 function profileHTML() {
   return `<section class="card">
       <h3>Account</h3><p class="hint">${esc(state.user.email)}</p>
@@ -1723,6 +1782,14 @@ document.addEventListener("click", (ev) => {
     case "xlsx-run": guard(() => exportXlsx(v.sel), "Non sono riuscito a creare il file Excel."); break;
     case "xlsx-one": guard(() => exportXlsx([v.id]), "Non sono riuscito a creare il file Excel."); break;
     case "tool-open": openTools(d.v); break;
+    case "week-move":
+      state.view = { name: "week-move", id: d.id };
+      render();
+      if (!state.histLoaded) loadHistory().then(render).catch(() => {});
+      break;
+    case "wm-from": v.from = Number(d.v); v.to = Number(d.v) + 1; render(); break;
+    case "wm-to": v.to = Math.max(1, Number(d.v)); render(); break;
+    case "wm-run": guard(moveWeek, "Non sono riuscito a spostare la settimana. Riprova."); break;
     case "tool-tab": v.tab = d.v; render(); break;
     case "tool-plates": {
       const ex = state.active?.exercises[Number(d.e)];

@@ -575,3 +575,10 @@ table.grid .cur { background: var(--accent-soft); }
 
 /* ---------- Oggi salto ---------- */
 .hero-skip { justify-self: center; background: transparent; border: 0; color: #fff; opacity: .85; font-size: 14px; font-weight: 600; text-decoration: underline; text-underline-offset: 3px; padding: 8px 4px 0; }
+
+/* ---------- Sposta settimana ---------- */
+.wk-pick { margin-bottom: 8px; box-shadow: inset 0 0 0 1.5px var(--line); }
+.wk-pick .ptile { background: var(--surface-2); color: var(--ink); box-shadow: none; }
+.wk-pick.on { box-shadow: inset 0 0 0 2px var(--accent); }
+.wk-pick.on .ptile { background: var(--accent); color: var(--accent-ink); }
+.wk-pick .tick { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--accent); font-weight: 800; }
