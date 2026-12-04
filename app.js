@@ -1439,6 +1439,14 @@ function weeksBarHTML() {
     </svg><figcaption>Allenamenti per settimana (ultime 8)</figcaption></figure>`;
 }
 
+// numero di settimana della scheda fatto in quella settimana di calendario (es. "Sett. 10", o "Sett. 9–10")
+function progWeekBadge(list) {
+  const ws = [...new Set(list.map((w) => Number(w.week)).filter((n) => n > 0))].sort((x, y) => x - y);
+  if (!ws.length) return "";
+  const t = ws.length === 1 ? ws[0] : ws.length === 2 ? `${ws[0]} e ${ws[1]}` : `${ws[0]}–${ws[ws.length - 1]}`;
+  return ` <em class="badge wkb">Sett. ${t}</em>`;
+}
+
 function historyHTML() {
   if (!state.workouts.length)
     return `<p class="empty">Qui comparirà lo storico dei tuoi allenamenti. Termina il tuo primo allenamento per iniziare.</p>`;
@@ -1497,7 +1505,7 @@ function historyHTML() {
         : "";
       return `<article class="card hweek">
         <button class="hweek-h" data-act="hw-toggle" data-k="${g.k}" aria-expanded="${open}">
-          <span><b>${weekTitle(g.m)}</b><small>${g.list.length} ${g.list.length === 1 ? "allenamento" : "allenamenti"} · volume ${Math.round(vol)} kg</small>
+          <span><b>${weekTitle(g.m)}${progWeekBadge(g.list)}</b><small>${g.list.length} ${g.list.length === 1 ? "allenamento" : "allenamenti"} · volume ${Math.round(vol)} kg</small>
             <span class="gchips">${names.map((n) => `<span class="gchip">${esc(n)}</span>`).join("")}</span></span>
           <span class="chev ${open ? "open" : ""}" aria-hidden="true">›</span></button>
         ${days}</article>`;

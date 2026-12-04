@@ -582,3 +582,5 @@ table.grid .cur { background: var(--accent-soft); }
 .wk-pick.on { box-shadow: inset 0 0 0 2px var(--accent); }
 .wk-pick.on .ptile { background: var(--accent); color: var(--accent-ink); }
 .wk-pick .tick { width: 28px; height: 28px; border-radius: 50%; display: grid; place-items: center; color: var(--accent); font-weight: 800; }
+
+.badge.wkb { background: var(--accent); color: var(--accent-ink); font-size: 12px; }
