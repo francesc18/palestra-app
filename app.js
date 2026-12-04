@@ -191,7 +191,12 @@ function beep() {
     });
   } catch {}
 }
-document.addEventListener("visibilitychange", () => timerInt && tick());
+document.addEventListener("visibilitychange", () => {
+  if (timerInt) tick();
+  // l'app riaperta dopo giorni: aggiorno "oggi tocca" e allineo le settimane
+  if (document.visibilityState === "visible" && state.user && !state.active)
+    loadLast().then(alignWeeks).then(render).catch(() => {});
+});
 
 /* ------------------------------------------------------------------ */
 /* Dati                                                                */
@@ -384,7 +389,17 @@ async function addExerciseToWorkout(exerciseId) {
   render();
 }
 
+let finishing = false;
 async function finishWorkout() {
+  if (finishing) return; // un doppio tocco su "Termina e salva" salvava l'allenamento due volte
+  finishing = true;
+  try {
+    await finishWorkoutInner();
+  } finally {
+    finishing = false;
+  }
+}
+async function finishWorkoutInner() {
   const a = state.active;
   const rows = [];
   a.exercises.forEach((e) =>
@@ -922,6 +937,37 @@ function skippedToday() {
 }
 function setSkip(on) {
   try { on ? localStorage.setItem(skipKey(), dkey(new Date())) : localStorage.removeItem(skipKey()); } catch {}
+}
+
+// Nuova settimana: i giorni rimasti indietro nelle settimane passate si lasciano andare.
+// Se da lunedì non hai ancora fatto nessun giorno della scheda, tutti i giorni si allineano
+// alla settimana più avanti e si riparte dal Giorno 1. Vale per le schede in cui fai un giro
+// completo a settimana (giorni di allenamento >= giorni della scheda); con meno giorni la scheda ruota.
+let aligning = false;
+async function alignWeeks() {
+  if (aligning || !state.user || !Array.isArray(state.lastRuns) || state.active) return;
+  aligning = true;
+  try {
+    const monday = mondayOf(new Date()).getTime();
+    let changed = false;
+    for (const p of state.programs) {
+      const days = state.routines.filter((r) => r.program_id === p.id);
+      const train = p.train_days || DEFAULT_TRAIN;
+      if (days.length < 2 || !train.length || train.length < days.length) continue;
+      const doneThisWeek = state.lastRuns.some((w) => new Date(w.started_at).getTime() >= monday && days.some((d) => d.id === w.routine_id));
+      if (doneThisWeek) continue;
+      const top = Math.max(...days.map((d) => d.current_week));
+      const behind = days.filter((d) => d.current_week < top);
+      if (!behind.length) continue;
+      const { error } = await sb.from("routines").update({ current_week: top }).in("id", behind.map((d) => d.id));
+      if (error) continue;
+      behind.forEach((d) => (d.current_week = top));
+      changed = true;
+    }
+    if (changed) render();
+  } finally {
+    aligning = false;
+  }
 }
 
 function nextDay(p) {
@@ -2268,6 +2314,7 @@ async function setUser(u) {
     await loadLast().catch(() => {});
     syncActiveGroups();
     restoreTimer();
+    await alignWeeks().catch(() => {});
     render();
     await openPendingShare().catch(() => {});
     return;
