@@ -180,7 +180,8 @@ function sheetXML(prog, day, weeks) {
         const sets = b.map((it) => it.weeks?.[w]?.[i]).filter(Boolean);
         const c = 2 + w * 2;
         put(r, c, sets.map((s) => kg(s.weight)).filter(Boolean).join("+"), S.week);
-        if (b.length === 1 && sets[0] && sets[0].reps !== null && sets[0].reps !== undefined) put(r, c + 1, Number(sets[0].reps), S.week, true);
+        if (b.length === 1 && b[0].time) put(r, c + 1, sets[0] ? `${Math.floor(sets[0].reps / 60)}:${String(sets[0].reps % 60).padStart(2, "0")}` : "", S.week);
+        else if (b.length === 1 && sets[0] && sets[0].reps !== null && sets[0].reps !== undefined) put(r, c + 1, Number(sets[0].reps), S.week, true);
         else put(r, c + 1, sets.map((s) => s.reps).filter((v) => v !== null && v !== undefined).join("+"), S.week);
       }
     }

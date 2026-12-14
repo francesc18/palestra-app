@@ -276,3 +276,7 @@ grant execute on function public.get_shared_program(text) to authenticated;
 
 -- Sposta o scambia i dati di una settimana di un giorno (carichi, note, allenamenti); gira con RLS
 -- vedi migrazione move_routine_week: public.move_routine_week(p_routine uuid, p_from int, p_to int)
+
+-- Esercizi a tempo (plank: serie in secondi nel campo reps, peso 0) ed esercizi facoltativi nel giorno
+alter table public.exercises add column if not exists measure text not null default 'reps' check (measure in ('reps','time'));
+alter table public.routine_exercises add column if not exists optional boolean not null default false;

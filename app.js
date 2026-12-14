@@ -57,6 +57,16 @@ function toast(msg) {
 const gSlug = (g) => String(g || "altro").toLowerCase().normalize("NFD").replace(/[\u0300-\u036f]/g, "").replace(/[^a-z]/g, "") || "altro";
 const gCls = (exId) => `g g-${gSlug(state.exercises.find((e) => e.id === exId)?.muscle_group)}`;
 const exImg = (id) => state.exercises.find((e) => e.id === id)?.image_url || "";
+// esercizi a tempo (plank): nelle serie "reps" sono secondi, mentre scrivi sono minuti
+const isTime = (id) => state.exercises.find((e) => e.id === id)?.measure === "time";
+const secToMin = (sec) => (Number(sec) > 0 ? String(Math.round((Number(sec) / 60) * 100) / 100) : "");
+function fmtDur(sec) {
+  sec = Math.round(Number(sec) || 0);
+  return `${Math.floor(sec / 60)}:${String(sec % 60).padStart(2, "0")} min`;
+}
+// una serie scritta per esteso: "29 kg × 6" oppure "1:30 min"
+const fmtSet = (id, w, r) => (isTime(id) ? fmtDur(r) : `${kg(w)} kg × ${r}`);
+const repsToSave = (id, v) => (isTime(id) ? Math.round(num(v) * 60) : Math.round(num(v)));
 const exInstr = (id) => state.exercises.find((e) => e.id === id)?.instructions || "";
 const exEquip = (id) => state.exercises.find((e) => e.id === id)?.equipment || "";
 // Istruzioni: righe "Posizione: …", "Esecuzione: …", "Attenzione: …" diventano passaggi; altrimenti testo semplice
@@ -288,6 +298,7 @@ async function saveRoutine(r) {
     rep_targets: it.rep_targets ?? null,
     notes: it.notes ?? null,
     superset_id: it.superset_id ?? null,
+    optional: !!it.optional,
   });
   const existing = r.items.map((it, i) => ({ it, i })).filter((x) => x.it.id);
   const added = r.items.map((it, i) => ({ it, i })).filter((x) => !x.it.id);
@@ -328,7 +339,8 @@ function applyPrev(ex, prevSets) {
   ex.prevLabel = "Ultima volta";
   ex.sets.forEach((s, i) => {
     const p = ex.prev[i] || ex.prev[ex.prev.length - 1];
-    if (p && !s.done && s.weight === "") s.weight = p.weight ? String(p.weight) : "";
+    if (p && !s.done && isTime(ex.exercise_id) && s.reps === "") s.reps = secToMin(p.reps);
+    else if (p && !s.done && s.weight === "") s.weight = p.weight ? String(p.weight) : "";
   });
 }
 
@@ -344,11 +356,13 @@ async function startWorkout(routineId) {
     const sets = Array.from({ length: n }, (_, i) => {
       const b = base?.[i] ?? base?.[base.length - 1];
       const target = repsTarget(targets[i] ?? targets[targets.length - 1]) || it.target_reps;
+      if (isTime(it.exercise_id)) return { weight: "", reps: secToMin(cur?.[i]?.reps || b?.reps), done: false };
       return { weight: b && b.weight ? String(b.weight) : "", reps: String(cur?.[i]?.reps || target), done: false };
     });
     return {
       exercise_id: it.exercise_id,
       reId: it.id,
+      optional: !!it.optional,
       group: it.superset_id || null,
       rest: it.rest_seconds,
       targets,
@@ -379,7 +393,7 @@ async function startWorkout(routineId) {
 }
 
 async function addExerciseToWorkout(exerciseId) {
-  const ex = { exercise_id: exerciseId, rest: 90, prev: [], sets: [{ weight: "", reps: "10", done: false }] };
+  const ex = { exercise_id: exerciseId, rest: 90, prev: [], sets: [{ weight: "", reps: isTime(exerciseId) ? "" : "10", done: false }] };
   state.active.exercises.push(ex);
   try {
     const prev = await fetchPrev([exerciseId]);
@@ -410,8 +424,8 @@ async function finishWorkoutInner() {
           exercise_id: e.exercise_id,
           exercise_name: exName(e.exercise_id),
           set_number: i + 1,
-          weight: num(s.weight),
-          reps: Math.round(num(s.reps)),
+          weight: isTime(e.exercise_id) ? 0 : num(s.weight),
+          reps: repsToSave(e.exercise_id, s.reps),
           rest_seconds: e.rest,
         });
     })
@@ -433,9 +447,10 @@ async function finishWorkoutInner() {
   // se è stato fatto meno di metà, chiedo se conta come giorno fatto (la settimana avanza solo in quel caso)
   let counts = true;
   if (a.routineId && a.week) {
-    const total = a.exercises.reduce((n, e) => n + e.sets.length, 0);
-    if (total && rows.length / total < 0.5) {
-      if (!confirm(`Hai completato solo ${rows.length} serie su ${total}.\n\nVuoi terminare e salvare comunque?\n(Annulla per tornare all'allenamento)`)) return;
+    const total = a.exercises.filter((e) => !e.optional).reduce((n, e) => n + e.sets.length, 0);
+    const doneReq = a.exercises.filter((e) => !e.optional).reduce((n, e) => n + e.sets.filter((x) => x.done).length, 0);
+    if (total && doneReq / total < 0.5) {
+      if (!confirm(`Hai completato solo ${doneReq} serie su ${total}.\n\nVuoi terminare e salvare comunque?\n(Annulla per tornare all'allenamento)`)) return;
       counts = confirm(`Conta come giorno fatto?\n\nOK: sì, la settimana di ${a.name} avanza.\nAnnulla: lo salvo solo nello storico e il giorno resta da fare.`);
     }
   }
@@ -467,7 +482,7 @@ async function finishWorkoutInner() {
         if (!e.reId) return;
         e.sets.forEach((s, i) => {
           if (s.done && num(s.reps) > 0)
-            wrows.push({ user_id: state.user.id, routine_exercise_id: e.reId, week: a.week, set_number: i + 1, weight: num(s.weight), reps: Math.round(num(s.reps)) });
+            wrows.push({ user_id: state.user.id, routine_exercise_id: e.reId, week: a.week, set_number: i + 1, weight: isTime(e.exercise_id) ? 0 : num(s.weight), reps: repsToSave(e.exercise_id, s.reps) });
         });
       });
       if (wrows.length) {
@@ -701,6 +716,7 @@ async function exportXlsx(ids) {
             rep_targets: it.rep_targets,
             rest_seconds: it.rest_seconds,
             weeks: it.weeks || {},
+            time: isTime(it.exercise_id),
           })),
         })),
     }))
@@ -1104,10 +1120,10 @@ const LTR = ["A", "B", "C", "D", "E", "F"];
 const ltr = (k) => `<i class="ltr">${LTR[k]}</i>`;
 
 function dayExHTML(it, k = -1, showNote = true) {
-  return `<h3>${k >= 0 ? ltr(k) : ""}${esc(exName(it.exercise_id))}</h3>
+  return `<h3>${k >= 0 ? ltr(k) : ""}${esc(exName(it.exercise_id))}${it.optional ? ` <em class="opt">Facoltativo</em>` : ""}</h3>
         ${howBoxHTML(it.exercise_id)}
         ${showNote && it.notes ? `<p class="hint">${esc(it.notes)}</p>` : ""}
-        <p class="hint">${it.target_sets} serie, recupero ${it.rest_seconds} s${it.rep_targets ? `, obiettivo ${esc(it.rep_targets.split("|").map((s) => s.trim()).join(", "))}` : ""}</p>
+        <p class="hint">${it.target_sets} serie${isTime(it.exercise_id) ? " a tempo" : ""}, recupero ${it.rest_seconds} s${it.rep_targets ? `, obiettivo ${esc(it.rep_targets.split("|").map((s) => s.trim()).join(", "))}` : ""}</p>
         ${memoHTML(it.id, state.routines.find((r) => r.items.includes(it))?.current_week || 1)}`;
 }
 
@@ -1146,9 +1162,10 @@ function routineItemHTML(it, i, k = -1) {
           <button class="link danger" data-act="r-del-ex" data-i="${i}">Rimuovi</button></div>
         <div class="trio">
           <label>Serie<input type="number" inputmode="numeric" min="1" value="${it.target_sets}" data-bind="r-item" data-i="${i}" data-f="target_sets"></label>
-          <label>Ripetizioni<input type="number" inputmode="numeric" min="1" value="${it.target_reps}" data-bind="r-item" data-i="${i}" data-f="target_reps"></label>
+          ${isTime(it.exercise_id) ? `<label>Durata<input value="la scegli tu" disabled></label>` : `<label>Ripetizioni<input type="number" inputmode="numeric" min="1" value="${it.target_reps}" data-bind="r-item" data-i="${i}" data-f="target_reps"></label>`}
           <label>Recupero (s)<input type="number" inputmode="numeric" min="0" step="5" value="${it.rest_seconds}" data-bind="r-item" data-i="${i}" data-f="rest_seconds"></label>
-        </div></div>`;
+        </div>
+        <label class="check-l"><input type="checkbox" data-bind="r-opt" data-i="${i}" ${it.optional ? "checked" : ""}> Facoltativo (si può saltare)</label></div>`;
 }
 
 function routineHTML() {
@@ -1181,14 +1198,15 @@ function prevTableHTML(e) {
   const rows = e.sets
     .map((_, i) => {
       const p = e.prev?.[i];
-      return `<tr><td>${i + 1}</td><td>${tg(i) ? esc(tg(i)) : "–"}</td><td>${p ? `<b>${kg(p.weight)}</b> kg × ${p.reps}` : "–"}</td></tr>`;
+      const pv = p ? (isTime(e.exercise_id) ? `<b>${fmtDur(p.reps)}</b>` : `<b>${kg(p.weight)}</b> kg × ${p.reps}`) : "–";
+      return `<tr><td>${i + 1}</td><td>${tg(i) ? esc(tg(i)) : "–"}</td><td>${pv}</td></tr>`;
     })
     .join("");
   return `<table class="pt"><thead><tr><th>Serie</th><th>Obiettivo</th><th>${esc(e.prevLabel || "Ultima volta")}</th></tr></thead><tbody>${rows}</tbody></table>`;
 }
 
 function exHeadHTML(e, ei, k = -1) {
-  return `<div class="card-h"><h3>${k >= 0 ? ltr(k) : ""}${esc(exName(e.exercise_id))}</h3><button class="link danger" data-act="w-del-ex" data-e="${ei}">Rimuovi</button></div>
+  return `<div class="card-h"><h3>${k >= 0 ? ltr(k) : ""}${esc(exName(e.exercise_id))}${e.optional ? ` <em class="opt">Facoltativo</em>` : ""}</h3><button class="link danger" data-act="w-del-ex" data-e="${ei}">Rimuovi</button></div>
       ${howBoxHTML(e.exercise_id)}
       ${/bilanciere/i.test(exEquip(e.exercise_id)) ? `<button class="link tool-link" data-act="tool-plates" data-e="${ei}">🏋️ Dischi da caricare</button>` : ""}
       ${prevTableHTML(e)}
@@ -1213,13 +1231,15 @@ function workoutHTML() {
       ${exHeadHTML(e, ei)}
       ${e.note ? `<p class="hint">${esc(e.note)}</p>` : ""}
       <div class="sets">
-        <div class="set-h"><span>Serie</span><span>Peso (kg)</span><span>Ripetizioni</span><span></span></div>
+        ${isTime(e.exercise_id) ? `<div class="set-h t"><span>Serie</span><span>Durata (minuti, es. 1 o 1,5)</span><span></span></div>` : `<div class="set-h"><span>Serie</span><span>Peso (kg)</span><span>Ripetizioni</span><span></span></div>`}
         ${e.sets
           .map(
             (s, si) => `<div class="set ${s.done ? "done" : ""}">
           <span class="n">${si + 1}</span>
-          <input type="number" inputmode="decimal" step="any" min="0" placeholder="0" value="${esc(s.weight)}" data-bind="w-set" data-e="${ei}" data-s="${si}" data-f="weight" aria-label="Peso serie ${si + 1}">
-          <input type="number" inputmode="numeric" min="0" placeholder="0" value="${esc(s.reps)}" data-bind="w-set" data-e="${ei}" data-s="${si}" data-f="reps" aria-label="Ripetizioni serie ${si + 1}">
+          ${isTime(e.exercise_id)
+            ? `<input class="dur" type="number" inputmode="decimal" step="any" min="0" placeholder="minuti" value="${esc(s.reps)}" data-bind="w-set" data-e="${ei}" data-s="${si}" data-f="reps" aria-label="Minuti serie ${si + 1}">`
+            : `<input type="number" inputmode="decimal" step="any" min="0" placeholder="0" value="${esc(s.weight)}" data-bind="w-set" data-e="${ei}" data-s="${si}" data-f="weight" aria-label="Peso serie ${si + 1}">
+          <input type="number" inputmode="numeric" min="0" placeholder="0" value="${esc(s.reps)}" data-bind="w-set" data-e="${ei}" data-s="${si}" data-f="reps" aria-label="Ripetizioni serie ${si + 1}">`}
           <button class="check" data-act="w-check" data-e="${ei}" data-s="${si}" aria-pressed="${s.done}" aria-label="Serie ${si + 1} completata">✓</button>
         </div>`
           )
@@ -1409,6 +1429,10 @@ function lineChartHTML(pts, unit, caption) {
 function weekPoints(it) {
   const weeks = Object.keys(it.weeks || {}).map(Number).sort((a, b) => a - b);
   const sets = (w) => (it.weeks[w] || []).filter(Boolean);
+  if (isTime(it.exercise_id)) {
+    const pts = weeks.map((w) => ({ label: `S${w}`, v: Math.max(0, ...sets(w).map((s) => Number(s.reps) || 0)) / 60 })).filter((p) => p.v > 0);
+    return { pts, unit: "min", caption: "Durata migliore per settimana (minuti)" };
+  }
   const heavy = weeks.some((w) => sets(w).some((s) => Number(s.weight) > 0));
   const pts = weeks
     .map((w) => ({ label: `S${w}`, v: Math.max(0, ...sets(w).map((s) => Number(heavy ? s.weight : s.reps) || 0)) }))
@@ -1492,7 +1516,7 @@ function historyHTML() {
                 const by = {};
                 ss.forEach((x) => (by[x.exercise_name] ||= []).push(x));
                 detail =
-                  Object.entries(by).map(([n, arr]) => `<div class="hist-ex"><b>${esc(n)}</b><span>${arr.map((x) => `${kg(x.weight)} kg × ${x.reps}`).join(", ")}</span></div>`).join("") +
+                  Object.entries(by).map(([n, arr]) => `<div class="hist-ex"><b>${esc(n)}</b><span>${arr.map((x) => fmtSet(x.exercise_id, x.weight, x.reps)).join(", ")}</span></div>`).join("") +
                   `<button class="link danger" data-act="h-delete" data-id="${w.id}">Elimina allenamento</button>`;
               }
               return `<div class="hday">
@@ -2095,6 +2119,7 @@ document.addEventListener("input", (ev) => {
   switch (b) {
     case "r-name": state.view.routine.name = el.value; break;
     case "r-item": state.view.routine.items[d.i][d.f] = Math.max(0, Math.round(num(el.value))); break;
+    case "r-opt": state.view.routine.items[d.i].optional = el.checked; break;
     case "w-set": state.active.exercises[d.e].sets[d.s][d.f] = el.value; persistActive(); break;
     case "w-rest": grpOf(Number(d.e)).forEach((m) => (state.active.exercises[m].rest = Math.max(0, Math.round(num(el.value))))); persistActive(); break;
     case "memo": setMemo(d.re, el.value, Number(d.week)); break;
@@ -2184,7 +2209,7 @@ function progressHTML() {
               if (!s) return `<td class="${w === r.current_week ? "cur" : ""}">-</td>`;
               const p = it.weeks?.[w - 1]?.[i];
               const mark = p ? (s.weight > p.weight ? ' <span class="up">▲</span>' : s.weight < p.weight ? ' <span class="down">▼</span>' : "") : "";
-              return `<td class="${w === r.current_week ? "cur" : ""}">${kg(s.weight)}×${s.reps}${mark}</td>`;
+              return `<td class="${w === r.current_week ? "cur" : ""}">${isTime(it.exercise_id) ? fmtDur(s.reps).replace(" min", "") : `${kg(s.weight)}×${s.reps}`}${mark}</td>`;
             })
             .join("");
           return `<tr><th scope="row">${i + 1}</th>${cells}</tr>`;
