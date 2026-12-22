@@ -1705,6 +1705,11 @@ function profileHTML() {
   return `<section class="card">
       <h3>Account</h3><p class="hint">${esc(state.user.email)}</p>
       <button class="ghost wide" data-act="logout">Esci</button></section>
+    <section class="card wr-promo">
+      ${spinguino("cheer")}
+      <div><h3>Il tuo ${new Date().getMonth() === 0 ? new Date().getFullYear() - 1 : new Date().getFullYear()} su SpinGym</h3>
+      <p class="hint">Allenamenti, chili sollevati, esercizio preferito e record: il tuo anno in palestra, come un Wrapped.</p>
+      <button class="primary" data-act="wrapped">Guarda il Wrapped</button></div></section>
     <section class="card">
       <h3>Strumenti</h3>
       <p class="hint">Quali dischi mettere sul bilanciere e il massimale stimato da una serie.</p>
@@ -1820,6 +1825,11 @@ document.addEventListener("click", (ev) => {
     case "xlsx-run": guard(() => exportXlsx(v.sel), "Non sono riuscito a creare il file Excel."); break;
     case "xlsx-one": guard(() => exportXlsx([v.id]), "Non sono riuscito a creare il file Excel."); break;
     case "tool-open": openTools(d.v); break;
+    case "wrapped":
+      import("./wrapped.js")
+        .then((m) => m.openWrapped({ sb, state, fetchAllRows, spinguino, esc, kg, exImg, exName, isTime, mondayOf, toast }))
+        .catch(() => toast("Non riesco ad aprire il Wrapped. Riprova."));
+      break;
     case "week-move":
       state.view = { name: "week-move", id: d.id };
       render();
