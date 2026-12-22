@@ -577,6 +577,7 @@ function render() {
 
 function renderAuth() {
   const m = state.authMsg;
+  const mode = state.authMode || "login";
   app.innerHTML = `
     <div class="auth">
       <img class="logo" src="icons/icon.svg" alt="" width="84" height="84">
@@ -585,10 +586,15 @@ function renderAuth() {
       <p>Le tue schede, i pesi, le ripetizioni e i recuperi. Accedi o crea un account per iniziare.</p>
       ${m ? `<div class="msg ${m.err ? "err" : ""}" role="alert">${esc(m.text)}</div>` : ""}
       <form id="auth-form" class="card">
-        <label class="field">Email<input type="email" name="email" autocomplete="email" required></label>
-        <label class="field">Password (minimo 6 caratteri)<input type="password" name="password" autocomplete="current-password" minlength="6" required></label>
-        <button class="primary wide" type="submit" value="login">Accedi</button>
-        <button class="ghost wide" type="submit" value="signup">Crea account</button>
+        <div class="seg" role="tablist">
+          <button type="button" role="tab" class="${mode === "login" ? "on" : ""}" aria-selected="${mode === "login"}" data-auth-mode="login">Accedi</button>
+          <button type="button" role="tab" class="${mode === "signup" ? "on" : ""}" aria-selected="${mode === "signup"}" data-auth-mode="signup">Crea account</button>
+        </div>
+        <label class="field">Email<input type="email" name="email" autocomplete="email" inputmode="email" autocapitalize="off" autocorrect="off" value="${esc(state.authEmail || "")}" required></label>
+        <label class="field">Password (minimo 6 caratteri)<input type="password" name="password" autocomplete="${mode === "login" ? "current-password" : "new-password"}" minlength="6" required></label>
+        ${mode === "signup" ? `<label class="field">Ripeti la password<input type="password" name="password2" autocomplete="new-password" minlength="6" required></label>` : ""}
+        <button class="primary wide" type="submit">${mode === "login" ? "Accedi" : "Crea il mio account"}</button>
+        <p class="hint">${mode === "login" ? "Prima volta? Tocca «Crea account» qui sopra." : "Hai già un account? Tocca «Accedi» qui sopra."}</p>
       </form>
     </div>`;
 }
@@ -2144,21 +2150,44 @@ document.addEventListener("input", (ev) => {
   }
 });
 
+// scelta Accedi / Crea account nella schermata di accesso (l'email scritta resta)
+document.addEventListener("click", (ev) => {
+  const b = ev.target.closest("[data-auth-mode]");
+  if (!b) return;
+  const f = document.getElementById("auth-form");
+  if (f) state.authEmail = f.email.value.trim();
+  state.authMode = b.dataset.authMode;
+  state.authMsg = null;
+  renderAuth();
+});
+
 document.addEventListener("submit", async (ev) => {
   const f = ev.target;
   if (f.id === "auth-form") {
     ev.preventDefault();
-    const mode = ev.submitter?.value || "login";
+    // la modalità viene dalla scelta Accedi / Crea account, non dal pulsante premuto:
+    // su iPhone il tasto "Vai" della tastiera e alcune versioni di Safari non dicono quale pulsante è stato usato
+    const mode = state.authMode || "login";
     const email = f.email.value.trim(), password = f.password.value;
+    state.authEmail = email;
     state.authMsg = null;
+    if (mode === "signup" && f.password2 && f.password2.value !== password) {
+      state.authMsg = { err: true, text: "Le due password non coincidono. Riscrivile." };
+      return renderAuth();
+    }
     const btns = f.querySelectorAll("button");
     btns.forEach((b) => (b.disabled = true));
     if (mode === "login") {
       const { error } = await sb.auth.signInWithPassword({ email, password });
-      if (error) state.authMsg = { err: true, text: "Email o password non corretti." };
+      if (error) state.authMsg = { err: true, text: "Email o password non corretti. Se è la prima volta, tocca «Crea account» qui sopra." };
     } else {
       const { data, error } = await sb.auth.signUp({ email, password });
-      if (error) state.authMsg = { err: true, text: "Non è stato possibile creare l'account: " + error.message };
+      if (error)
+        state.authMsg = /already|registered|exists/i.test(error.message)
+          ? { err: true, text: "Esiste già un account con questa email: tocca «Accedi»." }
+          : /password/i.test(error.message)
+          ? { err: true, text: "La password non va bene: usa almeno 6 caratteri." }
+          : { err: true, text: "Non è stato possibile creare l'account: " + error.message };
       else if (!data.session) state.authMsg = { text: "Account creato. Controlla la tua email e conferma l'indirizzo, poi accedi." };
     }
     if (!state.user) renderAuth();
