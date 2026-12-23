@@ -1724,24 +1724,41 @@ function wrappedCardHTML() {
   }
   const years = wrappedYears();
   const now = new Date();
-  if (!years.length)
-    return `<div><h3>SpinGym Wrapped</h3>
-      <p class="hint">Il tuo Wrapped ${now.getFullYear()} arriva a dicembre: allenamenti, chili sollevati, esercizio preferito e record del tuo anno in palestra.</p></div>`;
-  const [cur, ...old] = years;
-  const live = cur === now.getFullYear();
-  return `<div><h3>Il tuo ${cur} su SpinGym</h3>
+  const season = now.getMonth() === 11 || now.getMonth() === 0; // dal 1° dicembre al 31 gennaio la card grande
+  if (season && years.length) {
+    const [cur, ...old] = years;
+    const live = cur === now.getFullYear();
+    return `<section class="card wr-promo">
+      ${spinguino("cheer")}
+      <div><h3>Il tuo ${cur} su SpinGym</h3>
       <p class="hint">Allenamenti, chili sollevati, esercizio preferito e record: il tuo anno in palestra, come un Wrapped.${live ? " Si aggiorna fino al 31 dicembre." : ""}</p>
       <button class="primary" data-act="wrapped" data-v="${cur}">Guarda il Wrapped ${cur}</button>
-      ${old.length ? `<div class="wr-old">${old.map((y) => `<button class="ghost" data-act="wrapped" data-v="${y}">Wrapped ${y}</button>`).join("")}</div>` : ""}</div>`;
+      ${old.length ? `<div class="wr-old">${old.map((y) => `<button class="ghost" data-act="wrapped" data-v="${y}">Wrapped ${y}</button>`).join("")}</div>` : ""}</div></section>`;
+  }
+  return "";
+}
+
+// Fuori dal periodo Wrapped: una riga colorata in fondo al Profilo che apre l'elenco degli anni
+function wrappedRowHTML() {
+  if (state.wrFirstYear == null) return ""; // ancora in caricamento
+  const years = wrappedYears();
+  const now = new Date();
+  const season = now.getMonth() === 11 || now.getMonth() === 0;
+  if (season && years.length) return "";
+  if (!years.length)
+    return `<section class="card wr-row"><div class="wr-row-head"><b>SpinGym Wrapped</b></div>
+      <p class="wr-row-sub">Il tuo Wrapped ${now.getFullYear()} arriva a dicembre.</p></section>`;
+  const open = !!state.wrOpen;
+  return `<section class="card wr-row">
+      <button class="wr-row-head" data-act="wr-toggle" aria-expanded="${open}"><b>SpinGym Wrapped</b><span class="wr-chev${open ? " open" : ""}">›</span></button>
+      ${open ? `<div class="wr-old">${years.map((y) => `<button class="ghost" data-act="wrapped" data-v="${y}">Wrapped ${y}</button>`).join("")}</div>` : ""}</section>`;
 }
 
 function profileHTML() {
   return `<section class="card">
       <h3>Account</h3><p class="hint">${esc(state.user.email)}</p>
       <button class="ghost wide" data-act="logout">Esci</button></section>
-    <section class="card wr-promo">
-      ${spinguino("cheer")}
-      ${wrappedCardHTML()}</section>
+    ${wrappedCardHTML()}
     <section class="card">
       <h3>Strumenti</h3>
       <p class="hint">Quali dischi mettere sul bilanciere e il massimale stimato da una serie.</p>
@@ -1754,6 +1771,7 @@ function profileHTML() {
       <h3>I tuoi dati</h3>
       <p class="hint">Puoi scaricare una copia di tutti i tuoi dati in formato JSON.</p>
       <button class="ghost wide" data-act="export">Scarica i miei dati</button></section>
+    ${wrappedRowHTML()}
     <section class="card">
       <h3>Elimina account</h3>
       <p class="hint">Cancella per sempre l'account e tutti i dati collegati: schede, allenamenti e esercizi creati da te.</p>
@@ -1857,6 +1875,7 @@ document.addEventListener("click", (ev) => {
     case "xlsx-run": guard(() => exportXlsx(v.sel), "Non sono riuscito a creare il file Excel."); break;
     case "xlsx-one": guard(() => exportXlsx([v.id]), "Non sono riuscito a creare il file Excel."); break;
     case "tool-open": openTools(d.v); break;
+    case "wr-toggle": state.wrOpen = !state.wrOpen; render(); break;
     case "wrapped":
       import("./wrapped.js")
         .then((m) => m.openWrapped({ year: Number(d.v) || undefined, sb, state, fetchAllRows, spinguino, esc, kg, exImg, exName, isTime, mondayOf, toast }))
