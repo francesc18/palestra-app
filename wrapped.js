@@ -223,7 +223,8 @@ async function cardBlob(ctx, t) {
 /* ------------------------------------------------------------------ visualizzazione */
 export async function openWrapped(ctx) {
   const now = new Date();
-  const year = now.getMonth() === 0 ? now.getFullYear() - 1 : now.getFullYear(); // a gennaio si guarda l'anno appena finito
+  // l'anno lo sceglie il Profilo; di base l'ultimo disponibile (da dicembre l'anno in corso, prima l'anno scorso)
+  const year = ctx.year || (now.getMonth() === 11 ? now.getFullYear() : now.getFullYear() - 1);
   const el = document.createElement("div");
   el.id = "wrapped";
   el.innerHTML = `<div class="wr-load">${ctx.spinguino("lift")}<p>Spinguino sta contando i tuoi chili…</p></div>`;

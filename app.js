@@ -1701,15 +1701,47 @@ async function moveWeek() {
   toast(`Fatto: ora è la settimana ${to}. Prossima da fare: settimana ${nr.current_week}`);
 }
 
+// Wrapped come Spotify: quello di un anno compare a dicembre (si aggiorna fino al 31) e poi resta per sempre
+function wrappedYears() {
+  const now = new Date();
+  const last = now.getMonth() === 11 ? now.getFullYear() : now.getFullYear() - 1;
+  const first = state.wrFirstYear;
+  if (first == null) return [];
+  const out = [];
+  for (let y = last; y >= first; y--) out.push(y);
+  return out;
+}
+
+function wrappedCardHTML() {
+  if (state.wrFirstYear === undefined) {
+    state.wrFirstYear = null;
+    sb.from("workouts").select("started_at").order("started_at", { ascending: true }).limit(1)
+      .then(({ data, error }) => {
+        if (error) { state.wrFirstYear = undefined; return; }
+        state.wrFirstYear = data?.[0] ? new Date(data[0].started_at).getFullYear() : new Date().getFullYear();
+        if (state.view.name === "profile") render();
+      });
+  }
+  const years = wrappedYears();
+  const now = new Date();
+  if (!years.length)
+    return `<div><h3>SpinGym Wrapped</h3>
+      <p class="hint">Il tuo Wrapped ${now.getFullYear()} arriva a dicembre: allenamenti, chili sollevati, esercizio preferito e record del tuo anno in palestra.</p></div>`;
+  const [cur, ...old] = years;
+  const live = cur === now.getFullYear();
+  return `<div><h3>Il tuo ${cur} su SpinGym</h3>
+      <p class="hint">Allenamenti, chili sollevati, esercizio preferito e record: il tuo anno in palestra, come un Wrapped.${live ? " Si aggiorna fino al 31 dicembre." : ""}</p>
+      <button class="primary" data-act="wrapped" data-v="${cur}">Guarda il Wrapped ${cur}</button>
+      ${old.length ? `<div class="wr-old">${old.map((y) => `<button class="ghost" data-act="wrapped" data-v="${y}">Wrapped ${y}</button>`).join("")}</div>` : ""}</div>`;
+}
+
 function profileHTML() {
   return `<section class="card">
       <h3>Account</h3><p class="hint">${esc(state.user.email)}</p>
       <button class="ghost wide" data-act="logout">Esci</button></section>
     <section class="card wr-promo">
       ${spinguino("cheer")}
-      <div><h3>Il tuo ${new Date().getMonth() === 0 ? new Date().getFullYear() - 1 : new Date().getFullYear()} su SpinGym</h3>
-      <p class="hint">Allenamenti, chili sollevati, esercizio preferito e record: il tuo anno in palestra, come un Wrapped.</p>
-      <button class="primary" data-act="wrapped">Guarda il Wrapped</button></div></section>
+      ${wrappedCardHTML()}</section>
     <section class="card">
       <h3>Strumenti</h3>
       <p class="hint">Quali dischi mettere sul bilanciere e il massimale stimato da una serie.</p>
@@ -1827,7 +1859,7 @@ document.addEventListener("click", (ev) => {
     case "tool-open": openTools(d.v); break;
     case "wrapped":
       import("./wrapped.js")
-        .then((m) => m.openWrapped({ sb, state, fetchAllRows, spinguino, esc, kg, exImg, exName, isTime, mondayOf, toast }))
+        .then((m) => m.openWrapped({ year: Number(d.v) || undefined, sb, state, fetchAllRows, spinguino, esc, kg, exImg, exName, isTime, mondayOf, toast }))
         .catch(() => toast("Non riesco ad aprire il Wrapped. Riprova."));
       break;
     case "week-move":
