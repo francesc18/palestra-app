@@ -1719,8 +1719,10 @@ function wrappedCardHTML() {
       .then(({ data, error }) => {
         if (error) { state.wrFirstYear = undefined; return; }
         state.wrFirstYear = data?.[0] ? new Date(data[0].started_at).getFullYear() : new Date().getFullYear();
-        if (state.view.name === "profile") render();
-      });
+        // il Profilo è una scheda in basso (state.tab), non una vista: state.view qui è null
+        if (!state.view && state.tab === "profile") render();
+      })
+      .catch(() => { state.wrFirstYear = undefined; });
   }
   const years = wrappedYears();
   const now = new Date();
